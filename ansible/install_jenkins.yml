@@ -1,0 +1,80 @@
+---
+- name: Install Jenkins and Docker on Jenkins Server
+  hosts: jenkins
+  become: yes
+  tasks:
+    - name: Clean old Jenkins repo and keyring files first
+      file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /usr/share/keyrings/jenkins-keyring.asc
+        - /etc/apt/keyrings/jenkins-keyring.asc
+        - /etc/apt/sources.list.d/jenkins.list
+
+    - name: Install Java 17, Docker, and prerequisites
+      apt:
+        name: [openjdk-17-jdk, docker.io, fontconfig, curl, gnupg]
+        state: present
+        update_cache: yes
+
+    - name: Start and enable Docker so docker group and daemon are ready
+      systemd:
+        name: docker
+        state: started
+        enabled: yes
+
+    - name: Add jenkins and ubuntu users to docker group
+      user:
+        name: "{{ item }}"
+        groups: docker
+        append: yes
+      loop: [jenkins, ubuntu]
+
+    - name: Download 2026 Jenkins GPG key and add repository
+      shell: |
+        mkdir -p /etc/apt/keyrings
+        curl -fsSL https://pkg.jenkins.io/debian-stable/jenkins.io-2026.key | tee /etc/apt/keyrings/jenkins-keyring.asc > /dev/null
+        chmod 644 /etc/apt/keyrings/jenkins-keyring.asc
+        echo "deb [signed-by=/etc/apt/keyrings/jenkins-keyring.asc] https://pkg.jenkins.io/debian-stable binary/" | tee /etc/apt/sources.list.d/jenkins.list > /dev/null
+
+    - name: Install Jenkins
+      apt:
+        name: jenkins
+        state: present
+        update_cache: yes
+
+    - name: Create .ssh directory for jenkins user
+      file:
+        path: /var/lib/jenkins/.ssh
+        state: directory
+        owner: jenkins
+        group: jenkins
+        mode: '0700'
+
+    - name: Copy private SSH key to jenkins user
+      copy:
+        src: ~/.ssh/lms-key
+        dest: /var/lib/jenkins/.ssh/lms-key
+        owner: jenkins
+        group: jenkins
+        mode: '0600'
+
+    - name: Start and enable Jenkins
+      systemd:
+        name: jenkins
+        state: restarted
+        enabled: yes
+
+    - name: Wait for Jenkins initial admin password file
+      wait_for:
+        path: /var/lib/jenkins/secrets/initialAdminPassword
+        timeout: 60
+
+    - name: Read Jenkins initial admin password
+      command: cat /var/lib/jenkins/secrets/initialAdminPassword
+      register: jenkins_pwd
+
+    - name: Display Jenkins URL and Password
+      debug:
+        msg: "Open http://13.127.248.163:8080 | Password: {{ jenkins_pwd.stdout }}"

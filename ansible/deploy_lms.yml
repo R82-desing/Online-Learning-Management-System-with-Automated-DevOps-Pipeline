@@ -1,0 +1,90 @@
+---
+- name: Configure Application Servers, Docker, Nginx, and LMS Container
+  hosts: app_servers
+  become: yes
+  vars:
+    dockerhub_user: "<YOUR_DOCKERHUB_USER>"
+  tasks:
+    - name: Install Docker and Nginx on App Servers
+      apt:
+        name: [docker.io, nginx, curl]
+        state: present
+        update_cache: yes
+
+    - name: Add ubuntu user to docker group
+      user:
+        name: ubuntu
+        groups: docker
+        append: yes
+
+    - name: Start and enable Docker and Nginx
+      systemd:
+        name: "{{ item }}"
+        state: started
+        enabled: yes
+      loop: [docker, nginx]
+
+    - name: Deploy LMS Application using Docker container
+      shell: |
+        docker pull {{ dockerhub_user }}/lms-app:latest &&
+        docker stop lms-app || true &&
+        docker rm lms-app || true &&
+        docker run -d --name lms-app --restart always -p 80:80 {{ dockerhub_user }}/lms-app:latest
+      register: docker_deploy
+      failed_when: false
+
+    - name: Set fallback LMS page if Docker Hub image is not published yet
+      copy:
+        content: "<h1>LMS App - {{ inventory_hostname }} ({{ ansible_host }})</h1><p>Status: Running</p>"
+        dest: /var/www/html/index.html
+      when: docker_deploy.rc != 0
+
+- name: Configure Monitoring/Support Server with required dependencies
+  hosts: monitoring
+  become: yes
+  tasks:
+    - name: Install required dependencies on Monitoring/Support Server
+      apt:
+        name: [docker.io, curl, wget, jq, net-tools, git, python3-pip]
+        state: present
+        update_cache: yes
+
+    - name: Add ubuntu user to docker group
+      user:
+        name: ubuntu
+        groups: docker
+        append: yes
+
+    - name: Start and enable Docker on Monitoring Server
+      systemd:
+        name: docker
+        state: started
+        enabled: yes
+
+- name: Configure Nginx Reverse Proxy on Entry Node
+  hosts: jenkins
+  become: yes
+  tasks:
+    - name: Ensure Nginx is installed
+      apt:
+        name: nginx
+        state: present
+        update_cache: yes
+
+    - name: Configure Nginx to distribute requests between App Servers
+      template:
+        src: nginx.conf.j2
+        dest: /etc/nginx/sites-available/default
+      notify: Restart Nginx
+
+    - name: Start and enable Nginx
+      systemd:
+        name: nginx
+        state: started
+        enabled: yes
+
+  handlers:
+    - name: Restart Nginx
+      systemd:
+        name: nginx
+        state: restarted

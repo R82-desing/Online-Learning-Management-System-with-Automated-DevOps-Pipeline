@@ -1,0 +1,18 @@
+- name: Deploy LMS Docker Container on App Servers
+  hosts: app_servers
+  become: yes
+  tasks:
+    - name: Stop host Nginx so container can bind port 80
+      systemd:
+        name: nginx
+        state: stopped
+        enabled: no
+
+    - name: Pull latest LMS image from Docker Hub
+      command: docker pull rishabh282/lms-app:latest
+
+    - name: Remove old container if exists
+      shell: docker stop lms-app || true && docker rm lms-app || true
+
+    - name: Run LMS Docker container
+      command: docker run -d --name lms-app --restart always -p 80:80 rishabh282/lms-app:latest

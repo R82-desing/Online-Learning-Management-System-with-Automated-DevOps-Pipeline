@@ -1,0 +1,33 @@
+---
+- name: Install Java 21 and Start Jenkins Service
+  hosts: jenkins
+  become: yes
+  tasks:
+    - name: Install OpenJDK 21
+      apt:
+        name: openjdk-21-jdk
+        state: present
+        update_cache: yes
+
+    - name: Set Java 21 as default Java version
+      shell: update-alternatives --set java /usr/lib/jvm/java-21-openjdk-amd64/bin/java
+
+    - name: Reload systemd daemon and start Jenkins
+      systemd:
+        name: jenkins
+        state: restarted
+        enabled: yes
+        daemon_reload: yes
+
+    - name: Wait for Jenkins initial admin password file
+      wait_for:
+        path: /var/lib/jenkins/secrets/initialAdminPassword
+        timeout: 90
+
+    - name: Read Jenkins initial admin password
+      command: cat /var/lib/jenkins/secrets/initialAdminPassword
+      register: jenkins_pwd
+
+    - name: Display Jenkins URL and Password
+      debug:
+        msg: "Open http://13.127.248.163:8080 | Password: {{ jenkins_pwd.stdout }}"
